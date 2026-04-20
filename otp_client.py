@@ -9,6 +9,7 @@ Usage:
 """
 from __future__ import annotations
 
+import time
 from typing import Any, Optional
 
 import requests
@@ -114,3 +115,87 @@ class OTPClient:
 
     def usage(self) -> dict:
         return self._request("GET", "/api/v1/usage")
+
+    # --- TOTP (authenticator-as-alternative-to-SMS) ---
+
+    def enroll_totp(self, phone: str) -> dict:
+        """Enroll a user for TOTP. The returned `secret` is shown only once.
+
+        Response: {status, result: {secret, provisioning_uri, account_id, ...}}
+        """
+        return self._request("POST", "/api/v1/totp/enroll", json={"phone_number": phone})
+
+    def verify_totp(self, phone: str, code: str) -> dict:
+        """Verify a TOTP code.
+
+        Response: {status, result: {valid: bool, ...}}
+        """
+        return self._request(
+            "POST",
+            "/api/v1/totp/verify",
+            json={"phone_number": phone, "code": code},
+        )
+
+    def totp_status(self, phone: str) -> dict:
+        """Is this phone enrolled for my service?
+
+        Response: {status, result: {enrolled: bool, ...}}
+        """
+        return self._request("GET", f"/api/v1/totp/status/{phone}")
+
+    def unenroll_totp(self, phone: str) -> dict:
+        """Force-remove a user's TOTP enrollment."""
+        return self._request("DELETE", f"/api/v1/totp/enrollment/{phone}")
+
+    # --- Silent / push-approval auth ---
+
+    def request_auth(
+        self,
+        phone: str,
+        *,
+        context: Optional[dict] = None,
+        allow_silent: bool = False,
+    ) -> dict:
+        """Start a silent or push-approval verification.
+
+        Response: {status, result: {request_id, status, expires_at}}
+        """
+        body: dict[str, Any] = {"phone_number": phone, "allow_silent": allow_silent}
+        if context is not None:
+            body["context"] = context
+        return self._request("POST", "/api/v1/auth/request", json=body)
+
+    def get_auth_request(self, request_id: str) -> dict:
+        """Poll an auth request.
+
+        Response: {status, result: {request_id, status, resolution_method, resolved_at, ...}}
+        """
+        return self._request("GET", f"/api/v1/auth/request/{request_id}")
+
+    def cancel_auth_request(self, request_id: str) -> dict:
+        """Cancel a pending auth request."""
+        return self._request("DELETE", f"/api/v1/auth/request/{request_id}")
+
+    def wait_for_auth(
+        self,
+        request_id: str,
+        *,
+        timeout: int = 120,
+        poll_interval: float = 2.0,
+    ) -> dict:
+        """Poll `get_auth_request` until the request reaches a terminal state
+        (approved / denied / expired / cancelled) or `timeout` elapses.
+
+        Returns the final poll response. If the timeout elapses before the
+        request resolves, the last polled response is returned (status will
+        still be "pending").
+        """
+        terminal = {"approved", "denied", "expired", "cancelled"}
+        deadline = time.monotonic() + timeout
+        last = self.get_auth_request(request_id)
+        while last.get("result", {}).get("status") not in terminal:
+            if time.monotonic() >= deadline:
+                return last
+            time.sleep(poll_interval)
+            last = self.get_auth_request(request_id)
+        return last
