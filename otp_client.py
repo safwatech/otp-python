@@ -147,6 +147,21 @@ class OTPClient:
         """Force-remove a user's TOTP enrollment."""
         return self._request("DELETE", f"/api/v1/totp/enrollment/{phone}")
 
+    def generate_backup_codes(self, phone: str) -> dict:
+        """Issue a fresh set of 10 single-use backup codes for a user.
+
+        Replaces any prior codes. The plain codes are returned once — show
+        them to the user and discard. Each accepted by `verify_totp` as a
+        one-shot alternative to the rotating code.
+
+        Response: {status, result: {codes: [..10..], count: 10, account_id}}
+        """
+        return self._request(
+            "POST",
+            "/api/v1/totp/backup-codes",
+            json={"phone_number": phone},
+        )
+
     # --- Silent / push-approval auth ---
 
     def request_auth(
