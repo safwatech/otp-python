@@ -200,6 +200,64 @@ class OTPClient:
             last = self.get_magic_link(request_id)
         return last
 
+    # --- WebAuthn / passkeys ---
+
+    def webauthn_register(
+        self,
+        subject_value: str,
+        *,
+        subject_type: str = "email",
+        redirect_url: Optional[str] = None,
+    ) -> dict:
+        """Start a passkey registration ceremony. Returns a URL the user must
+        open in their browser to complete the FIDO2 ceremony.
+
+        Response: {status, result: {request_id, ceremony_url, ceremony_type, expires_at}}
+        """
+        return self._request(
+            "POST",
+            "/api/v1/webauthn/register",
+            json={"subject_type": subject_type, "subject_value": subject_value, "redirect_url": redirect_url},
+        )
+
+    def webauthn_authenticate(
+        self,
+        subject_value: str,
+        *,
+        subject_type: str = "email",
+        redirect_url: Optional[str] = None,
+    ) -> dict:
+        """Start a passkey authentication ceremony."""
+        return self._request(
+            "POST",
+            "/api/v1/webauthn/authenticate",
+            json={"subject_type": subject_type, "subject_value": subject_value, "redirect_url": redirect_url},
+        )
+
+    def get_webauthn(self, request_id: str) -> dict:
+        return self._request("GET", f"/api/v1/webauthn/{request_id}")
+
+    def cancel_webauthn(self, request_id: str) -> dict:
+        return self._request("DELETE", f"/api/v1/webauthn/{request_id}")
+
+    def wait_for_webauthn(
+        self,
+        request_id: str,
+        *,
+        timeout: int = 300,
+        poll_interval: float = 2.0,
+    ) -> dict:
+        """Poll `get_webauthn` until terminal (completed | failed | expired) or timeout."""
+        terminal = {"completed", "failed", "expired"}
+        deadline = time.monotonic() + timeout
+        last = self.get_webauthn(request_id)
+        while last.get("result", {}).get("status") not in terminal:
+            if time.monotonic() >= deadline:
+                return last
+            time.sleep(poll_interval)
+            last = self.get_webauthn(request_id)
+        return last
+
     def generate_backup_codes(self, phone: str) -> dict:
         """Issue a fresh set of 10 single-use backup codes for a user.
 
