@@ -147,6 +147,59 @@ class OTPClient:
         """Force-remove a user's TOTP enrollment."""
         return self._request("DELETE", f"/api/v1/totp/enrollment/{phone}")
 
+    # --- Magic links ---
+
+    def send_magic_link(
+        self,
+        email: str,
+        *,
+        redirect_url: Optional[str] = None,
+        context: Optional[dict] = None,
+        ttl_seconds: Optional[int] = None,
+    ) -> dict:
+        """Email the user a one-click sign-in link.
+
+        Response: {status, result: {request_id, expires_at, email_sent}}
+        """
+        body: dict[str, Any] = {"email": email}
+        if redirect_url is not None:
+            body["redirect_url"] = redirect_url
+        if context is not None:
+            body["context"] = context
+        if ttl_seconds is not None:
+            body["ttl_seconds"] = ttl_seconds
+        return self._request("POST", "/api/v1/magic-link/send", json=body)
+
+    def get_magic_link(self, request_id: str) -> dict:
+        """Poll a magic-link request.
+
+        Response: {status, result: {request_id, email, status, expires_at, consumed_at}}
+        Terminal statuses: consumed, expired, cancelled.
+        """
+        return self._request("GET", f"/api/v1/magic-link/{request_id}")
+
+    def cancel_magic_link(self, request_id: str) -> dict:
+        """Cancel a pending magic link."""
+        return self._request("DELETE", f"/api/v1/magic-link/{request_id}")
+
+    def wait_for_magic_link(
+        self,
+        request_id: str,
+        *,
+        timeout: int = 900,
+        poll_interval: float = 3.0,
+    ) -> dict:
+        """Poll `get_magic_link` until the request reaches a terminal state or timeout."""
+        terminal = {"consumed", "expired", "cancelled"}
+        deadline = time.monotonic() + timeout
+        last = self.get_magic_link(request_id)
+        while last.get("result", {}).get("status") not in terminal:
+            if time.monotonic() >= deadline:
+                return last
+            time.sleep(poll_interval)
+            last = self.get_magic_link(request_id)
+        return last
+
     def generate_backup_codes(self, phone: str) -> dict:
         """Issue a fresh set of 10 single-use backup codes for a user.
 
