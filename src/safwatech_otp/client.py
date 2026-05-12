@@ -1,9 +1,9 @@
-"""Thin Python client for the OTP Service HTTP API.
+"""Python client for the Safwatech OTP / verification HTTP API.
 
 Usage:
-    from otp_client import OTPClient
+    from safwatech_otp import OTPClient
 
-    client = OTPClient(api_key="YOUR_API_KEY", base_url="https://otp.example.com")
+    client = OTPClient(api_key="sk_test_…", base_url="https://otp.example.com")
     resp = client.send_otp("+218911234567", channel="sms")
     client.verify_otp("+218911234567", resp["result"]["otp_code"])
 """
@@ -16,22 +16,39 @@ import requests
 
 
 class OTPClientError(Exception):
-    def __init__(self, status: int, payload: Any):
+    """Raised for any non-2xx response from the platform.
+
+    Attributes:
+        status: HTTP status code.
+        payload: Decoded JSON body (or ``{"raw": "..."}`` if the body is
+            not JSON).
+        retry_after: The ``Retry-After`` response header on 429s, in
+            seconds, when present and parseable.
+    """
+
+    def __init__(self, status: int, payload: Any, retry_after: Optional[int] = None):
         super().__init__(f"OTP API error {status}: {payload}")
         self.status = status
         self.payload = payload
+        self.retry_after = retry_after
 
 
 class OTPClient:
     def __init__(self, api_key: str, base_url: str, timeout: int = 15) -> None:
+        if not api_key:
+            raise ValueError("api_key is required")
+        if not base_url:
+            raise ValueError("base_url is required")
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self._user_agent = f"safwatech-otp-python/0.1.0 requests/{requests.__version__}"
 
     def _headers(self) -> dict[str, str]:
         return {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
+            "User-Agent": self._user_agent,
         }
 
     def _request(self, method: str, path: str, **kwargs: Any) -> dict:
@@ -44,7 +61,14 @@ class OTPClient:
         except ValueError:
             payload = {"raw": response.text}
         if not response.ok:
-            raise OTPClientError(response.status_code, payload)
+            retry_after: Optional[int] = None
+            ra = response.headers.get("Retry-After")
+            if ra is not None:
+                try:
+                    retry_after = int(ra)
+                except ValueError:
+                    retry_after = None
+            raise OTPClientError(response.status_code, payload, retry_after)
         return payload
 
     def send_otp(
@@ -112,6 +136,22 @@ class OTPClient:
 
     def cancel_scheduled(self, entry_id: int) -> dict:
         return self._request("DELETE", f"/api/v1/otp/schedule/{entry_id}")
+
+    def list_scheduled(
+        self,
+        *,
+        status: Optional[str] = None,
+        page: int = 1,
+        page_size: int = 25,
+    ) -> dict:
+        """List scheduled OTPs for this API key.
+
+        Response: ``{status, result: {items, total, page, page_size}}``.
+        """
+        params: dict[str, Any] = {"page": page, "page_size": page_size}
+        if status is not None:
+            params["status"] = status
+        return self._request("GET", "/api/v1/otp/schedule", params=params)
 
     def usage(self) -> dict:
         return self._request("GET", "/api/v1/usage")

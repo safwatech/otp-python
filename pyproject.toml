@@ -1,0 +1,55 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "safwatech-otp"
+version = "0.1.0"
+description = "Official Python SDK for the Safwatech OTP / verification platform (OTP, TOTP, magic links, silent push, WebAuthn)."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Safwatech", email = "dev@safwatech.com.ly" }]
+keywords = ["otp", "totp", "2fa", "authentication", "passwordless", "magic-link", "webauthn", "safwatech"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
+dependencies = ["requests>=2.28"]
+
+[project.optional-dependencies]
+test = ["pytest>=7", "responses>=0.24"]
+
+[project.urls]
+Homepage = "https://otp.safwatech.com.ly"
+Documentation = "https://otp.safwatech.com.ly/docs"
+Source = "https://github.com/safwatech/otp-python"
+Issues = "https://github.com/safwatech/otp-python/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/safwatech_otp"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "src/safwatech_otp",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "pyproject.toml",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -q"
